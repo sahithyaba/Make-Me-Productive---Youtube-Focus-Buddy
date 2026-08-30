@@ -290,6 +290,24 @@
         font-weight: 500;
       }
 
+      .feedback-container {
+      text-align: center;
+      margin-top: 8px;
+      padding-top: 6px;
+      }
+
+      .feedback-container a {
+      font-size: 11px;
+      color: #717171;
+      text-decoration: none;
+      transition: color 0.2s ease;
+      }
+
+      .feedback-container a:hover {
+      color: #065fd4;
+     text-decoration: underline;
+      }
+
       @keyframes spin {
         0% {
           transform: rotate(0deg);
@@ -412,8 +430,15 @@
       <div class="score-label">Productivity Score</div>
       <div class="score-breakdown">Watch time (60%) | Video ratio (40%)</div>
     </div>
-
+  
     <div class="credit">Hide distractions. Grow your focus.</div>
+
+    <div class="feedback-container">
+      <a href="https://forms.gle/t4vPMM3sTNZ57JKb8" target="_blank" rel="noopener noreferrer">
+    Suggest a feature / Feedback
+      </a>
+    </div>
+    
     <script src="popup.js"></script>
   </body>
 </html>
