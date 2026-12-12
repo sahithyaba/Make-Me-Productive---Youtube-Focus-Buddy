@@ -26,22 +26,29 @@ document.addEventListener('DOMContentLoaded', function () {
   // Set a timeout to ensure loader shows for at least 500ms
   const minimumLoaderTime = new Promise(resolve => setTimeout(resolve, 500));
 
-  // Restore last saved state
-  chrome.storage.local.get(['lastStats'], result => {
-    if (result.lastStats) {
-      const stats = result.lastStats;
-      // Only restore if stats are less than 1 hour old
-      if (Date.now() - stats.timestamp < 3600000) {
-        filteredCount.textContent = stats.filteredCount;
-        educationalCount.textContent = stats.educationalCount;
-        totalVideos.textContent = stats.totalVideos;
-        educationalTime.textContent = stats.educationalTime;
-        educationalProgress.style.width = `${stats.educationalPercentage}%`;
-        educationalPercentage.textContent = `${stats.educationalPercentage}%`;
-        productivityScore.textContent = `${stats.productivityScore}%`;
-      }
+  function renderStats(stats = {}) {
+    filteredCount.textContent = stats.filteredCount ?? 0;
+    educationalCount.textContent = stats.educationalCount ?? 0;
+    totalVideos.textContent = stats.totalVideos ?? 0;
+    educationalTime.textContent = `${Math.round((stats.watchTime?.educational ?? 0) / 60)} min`;
+    educationalProgress.style.width = `${stats.educationalPercentage ?? 0}%`;
+    educationalPercentage.textContent = `${stats.educationalPercentage ?? 0}%`;
+    productivityScore.textContent = `${stats.productivityScore ?? 0}%`;
+  }
+
+  let liveStatsReceived = false;
+  let liveStats;
+  let ready = false;
+  toggle.disabled = true;
+  chrome.storage.onChanged.addListener((changes, namespace) => {
+    if (namespace === 'local' && changes.videoStats) {
+      liveStatsReceived = true;
+      liveStats = changes.videoStats.newValue;
+      if (ready && toggle.checked) renderStats(liveStats);
     }
   });
+
+  let initialHideTimer;
 
   // Load the current setting and stats
   Promise.all([
@@ -52,49 +59,48 @@ document.addEventListener('DOMContentLoaded', function () {
     // Update toggle state
     toggle.checked = !!settingsResult.distractionFilterEnabled;
     
-    // Update stats display
-    if (statsResult.videoStats) {
-      const stats = statsResult.videoStats;
-      filteredCount.textContent = stats.filteredCount || 0;
-      educationalCount.textContent = stats.educationalCount || 0;
-      totalVideos.textContent = stats.totalVideos || 0;
-      
-      const minutes = Math.round(stats.watchTime?.educational / 60) || 0;
-      educationalTime.textContent = `${minutes} min`;
-      
-      if (stats.educationalPercentage !== undefined) {
-        educationalProgress.style.width = `${stats.educationalPercentage}%`;
-        educationalPercentage.textContent = `${stats.educationalPercentage}%`;
-      }
-      
-      if (stats.productivityScore !== undefined) {
-        productivityScore.textContent = `${stats.productivityScore}%`;
-      }
-    }
-    
+    ready = true;
+    toggle.disabled = false;
+    renderStats(toggle.checked ? (liveStatsReceived ? liveStats : statsResult.videoStats) : undefined);
+
     // Hide loader
     loaderContainer.style.opacity = '0';
-    setTimeout(() => {
+    initialHideTimer = setTimeout(() => {
       loaderContainer.style.display = 'none';
     }, 200);
   }).catch(error => {
+    toggle.disabled = false;
     console.error('Error loading stats:', error);
     // Hide loader even if there's an error
     loaderContainer.style.display = 'none';
   });
   // Listen for changes to the toggle switch
   toggle.addEventListener("change", () => {
+    clearTimeout(initialHideTimer);
     // Show loader when toggle changes
+    toggle.disabled = true;
     loaderContainer.style.display = 'flex';
+    loaderContainer.style.opacity = '1';
     loaderMessage.textContent = toggle.checked ? 
       "Enabling focus mode..." : 
       "Disabling focus mode...";
+
+    const finishToggle = () => {
+      loaderContainer.style.display = 'none';
+      toggle.disabled = false;
+    };
 
     // Save the new setting
     chrome.storage.sync.set({ 
       distractionFilterEnabled: toggle.checked,
       lastUpdated: Date.now()
     }, () => {
+      if (chrome.runtime.lastError) {
+        toggle.checked = !toggle.checked;
+        console.error('Error saving focus mode:', chrome.runtime.lastError);
+        finishToggle();
+        return;
+      }
       // If enabling the filter, reload all YouTube tabs
       if (toggle.checked) {
         chrome.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
@@ -104,94 +110,24 @@ document.addEventListener('DOMContentLoaded', function () {
             });
           }
           // Hide loader after a short delay
-          setTimeout(() => {
-            loaderContainer.style.display = 'none';
-          }, 500);
+          if (tabs.length) setTimeout(finishToggle, 500);
+          else finishToggle();
         });
       } else {
-        // If disabling, clear stats and notify tabs
-        chrome.storage.local.set({
-          lastStats: {
-            filteredCount: 0,
-            educationalCount: 0,
-            totalVideos: 0,
-            educationalTime: '0 min',
-            educationalPercentage: 0,
-            productivityScore: 0,
-            timestamp: Date.now()
-          }
-        }, () => {
-          chrome.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
-            if (tabs.length > 0) {
-              const messagePromises = tabs.map(tab => {
-                return new Promise((resolve) => {
-                  chrome.tabs.sendMessage(
-                    tab.id, 
-                    { type: 'toggleFilter', enabled: false },
-                    (response) => {
-                      if (chrome.runtime.lastError) {
-                        console.log('Tab communication error:', chrome.runtime.lastError);
-                      }
-                      resolve();
-                    }
-                  );
-                });
-              });
-
-              Promise.all(messagePromises).then(() => {
-                // Reset all stats displays to zero
-                filteredCount.textContent = '0';
-                educationalCount.textContent = '0';
-                totalVideos.textContent = '0';
-                educationalTime.textContent = '0 min';
-                educationalProgress.style.width = '0%';
-                educationalPercentage.textContent = '0%';
-                productivityScore.textContent = '0%';
-                
-                // Hide loader after processing
-                setTimeout(() => {
-                  loaderContainer.style.display = 'none';
-                }, 500);
-              });
-            } else {
-              loaderContainer.style.display = 'none';
-            }
-          });
+        // Clear the popup immediately, even if no YouTube tab is open.
+        renderStats();
+        chrome.tabs.query({ url: "*://*.youtube.com/*" }, (tabs) => {
+          const messagePromises = tabs.map(tab => new Promise(resolve => {
+            chrome.tabs.sendMessage(tab.id, { type: 'toggleFilter', enabled: false }, () => {
+              if (chrome.runtime.lastError) {
+                console.log('Tab communication error:', chrome.runtime.lastError);
+              }
+              resolve();
+            });
+          }));
+          Promise.all(messagePromises).then(finishToggle);
         });
       }
     });
   });
-
-  // Listen for storage changes to update stats in real time
-  chrome.storage.onChanged.addListener((changes, namespace) => {
-    if (namespace === 'sync' && changes.focusFilterStats) {
-      const stats = changes.focusFilterStats.newValue || { filtered: 0, educational: 0, total: 0, productivity: 0 };
-      filteredCount.textContent = stats.filtered;
-      educationalCount.textContent = stats.educational;
-      productivityScore.textContent = stats.productivity + '%';
-    }
-  });
-});
-
-// Update the message listener to handle stats updates
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === 'statsUpdate' && message.stats) {
-    const stats = message.stats;
-    
-    // Update existing stats
-    filteredCount.textContent = stats.filteredCount || 0;
-    educationalCount.textContent = stats.educationalCount || 0;
-    totalVideos.textContent = stats.totalVideos || 0;
-    
-    // Update educational time
-    const minutes = Math.round(stats.watchTime?.educational / 60) || 0;
-    educationalTime.textContent = `${minutes} min`;
-    
-    // Update educational percentage
-    educationalProgress.style.width = `${stats.educationalPercentage}%`;
-    educationalPercentage.textContent = `${stats.educationalPercentage}%`;
-    
-    // Update productivity score and breakdown
-    productivityScore.textContent = `${stats.productivityScore}%`;
-  }
 });
