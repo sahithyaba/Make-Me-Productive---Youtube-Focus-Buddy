@@ -1,6 +1,6 @@
 # Make Me Productive – YouTube Focus Buddy
 
-**Make Me Productive – YouTube Focus Buddy** is a Chrome extension that helps you stay focused and productive on YouTube by automatically hiding distracting entertainment videos—including Shorts, ads, and breaking news sections—while highlighting educational content. It also tracks your productivity and provides motivational overlays to encourage better viewing habits.
+**Make Me Productive – YouTube Focus Buddy** is an Open Sourced Chrome extension that helps you stay focused and productive on YouTube by automatically hiding distracting entertainment videos—including Shorts, ads, and breaking news sections—while highlighting educational content. It also tracks your productivity and provides motivational overlays to encourage better viewing habits.
 
 ## Features
 
